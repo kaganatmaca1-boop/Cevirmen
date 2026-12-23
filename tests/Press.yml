@@ -1,0 +1,33 @@
+name: Touch
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+targets:
+  Touch:
+    type: application
+    platform: iOS
+    sources: [App/ContentView.swift, App/Photo.swift, App/PhotoView.swift, App/Logic.swift, tests/Screen.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kagan.touchfixture
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+  TouchTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [tests/PressTest.swift]
+    dependencies:
+      - target: Touch
+    settings:
+      base:
+        TEST_TARGET_NAME: Touch
+        PRODUCT_BUNDLE_IDENTIFIER: com.kagan.touchfixture.tests
+schemes:
+  Touch:
+    build:
+      targets:
+        Touch: all
+    test:
+      targets: [TouchTests]

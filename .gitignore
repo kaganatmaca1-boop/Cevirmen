@@ -1,0 +1,9 @@
+build/
+Generated/
+Packages/
+*.xcodeproj/
+*.ipa
+.DS_Store
+node_modules/
+web/
+package*.json

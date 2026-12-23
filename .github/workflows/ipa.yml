@@ -1,0 +1,58 @@
+name: IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Speech tests
+        run: |
+          xcodebuild -version
+          swiftc App/Segmenter.swift tests/main.swift -o "$RUNNER_TEMP/test-audio"
+          "$RUNNER_TEMP/test-audio"
+      - name: Metal
+        timeout-minutes: 7
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Project
+        run: |
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o /tmp/xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  /tmp/xcodegen.zip' | shasum -a 256 -c -
+          unzip -q /tmp/xcodegen.zip -d /tmp
+          /tmp/xcodegen/bin/xcodegen generate
+      - uses: actions/cache/restore@v4
+        id: deps
+        with:
+          path: Packages
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml') }}
+      - name: Resolve packages
+        timeout-minutes: 12
+        run: xcodebuild -resolvePackageDependencies -project SesKopru.xcodeproj -scheme SesKopru -clonedSourcePackagesDirPath Packages -skipMacroValidation
+      - uses: actions/cache/save@v4
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: Packages
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Compile arm64
+        run: |
+          set -o pipefail
+          xcodebuild -project SesKopru.xcodeproj -scheme SesKopru -destination 'generic/platform=iOS' -configuration Release -derivedDataPath build -clonedSourcePackagesDirPath Packages -skipMacroValidation -jobs 3 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf SWIFT_COMPILATION_MODE=incremental build | tee "$RUNNER_TEMP/build.log" | grep -E 'error:|warning:|BUILD |Fetching|Resolved source|Checking out'
+      - name: Package IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/SesKopru.app Payload/
+          test -x Payload/SesKopru.app/SesKopru
+          find Payload -name '*.metallib' | grep .
+          zip -qry SesKopru.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SesKopru
+          path: SesKopru.ipa
+          retention-days: 7

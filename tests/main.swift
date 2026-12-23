@@ -1,0 +1,16 @@
+import Foundation
+let quiet = [Float](repeating:0,count:16000)
+let voice = (0..<16000).map { Float(sin(Double($0)*0.1)*0.12) }
+var s = Segmenter()
+precondition(s.push(quiet, live:true) == nil)
+precondition(s.push(voice, live:true) == nil)
+precondition(s.push(quiet, live:true) != nil)
+precondition(s.finish() == nil)
+var m = Segmenter()
+precondition(m.push(quiet + voice + quiet, live:false) == nil)
+precondition(m.finish() != nil)
+precondition(m.finish() == nil)
+var n = Segmenter()
+precondition(n.push(quiet + Array(voice.prefix(640)) + quiet, live:true) == nil)
+precondition(n.finish() == nil)
+print("Speech, pause, manual stop, noise and silence passed")

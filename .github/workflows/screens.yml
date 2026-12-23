@@ -1,0 +1,51 @@
+name: Screens
+on:
+  push:
+    branches: [screens]
+permissions:
+  contents: read
+jobs:
+  screens:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: swiftc -parse-as-library App/Logic.swift tests/LogicChecks.swift -o /tmp/logic && /tmp/logic
+      - run: swiftc -parse-as-library App/Logic.swift App/Photo.swift tests/PhotoCheck.swift -o /tmp/photo && /tmp/photo
+      - run: bash tests/screen.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Screens
+          path: screens
+          retention-days: 3
+  touch:
+    runs-on: macos-26
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [testTouch, testControls, testThread]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Project
+        run: |
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o /tmp/xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  /tmp/xcodegen.zip' | shasum -a 256 -c -
+          unzip -q /tmp/xcodegen.zip -d /tmp
+          cp tests/Press.yml Press.yml
+          /tmp/xcodegen/bin/xcodegen generate --spec Press.yml
+          SIMULATOR=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; a=[d for r,ds in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in ds if d["name"].startswith("iPhone")]; print(next((d for d in a if "Pro Max" in d["name"]),a[0])["udid"])')
+          set -o pipefail
+          xcodebuild test -project Touch.xcodeproj -scheme Touch -destination "platform=iOS Simulator,id=$SIMULATOR" -only-testing:TouchTests/PressTest/${{ matrix.test }} -parallel-testing-enabled NO -resultBundlePath Touch.xcresult | grep -E 'error:|Test Case|TEST |failed|passed|PressTest|Assertion'
+      - if: always()
+        run: xcrun xcresulttool export attachments --path Touch.xcresult --output-path touch
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Touch-${{ matrix.test }}
+          path: touch
+          retention-days: 3
