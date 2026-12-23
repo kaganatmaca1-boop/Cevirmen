@@ -27,7 +27,8 @@ struct PhotoScreen: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Group {
+        // A ZStack, because a Group would run onDisappear when the camera is replaced by the photo.
+        ZStack {
             if let photo = studio.photo {
                 PhotoResult(studio:studio, photo:photo, onClose:close)
             } else {
@@ -111,15 +112,18 @@ private struct PhotoResult: View {
                 ForEach(photo.blocks) { block in
                     if !block.target.isEmpty {
                         let box = block.box
+                        let line: CGFloat = box.height*h/CGFloat(block.lines)
+                        let width: CGFloat = box.width*w+4, height: CGFloat = box.height*h+2
+                        let x: CGFloat = box.minX*w-2, y: CGFloat = box.minY*h-1
                         Text(block.target)
-                            .font(.system(size:max(5,box.height*h/CGFloat(block.lines)*0.78),weight:.medium))
+                            .font(.system(size:max(5,line*0.78),weight:.medium))
                             .minimumScaleFactor(0.25)
                             .lineLimit(block.lines + 1)
                             .foregroundStyle(Theme.navy)
                             .padding(.horizontal,1)
-                            .frame(width:box.width*w+4,height:box.height*h+2,alignment:.leading)
+                            .frame(width:width,height:height,alignment:.leading)
                             .background(selected == block.id ? Theme.pastelSage : Theme.surface.opacity(0.95),in:RoundedRectangle(cornerRadius:2))
-                            .offset(x:box.minX*w-2,y:box.minY*h-1)
+                            .offset(x:x,y:y)
                             .onTapGesture { Haptic.play(.selection); selected = block.id }
                             .accessibilityHidden(true)
                     }
@@ -149,7 +153,8 @@ private struct PhotoResult: View {
                         ForEach(photo.blocks) { row($0).id($0.id) }
                     }.padding(.horizontal,18).padding(.bottom,20)
                 }
-                .onChange(of:selected) { _,id in
+                .onChange(of:selected) { _,value in
+                    guard let id = value else { return }
                     withAnimation(.easeOut(duration:0.2)) { proxy.scrollTo(id,anchor:.center) }
                 }
             }
@@ -286,10 +291,10 @@ private final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDel
     private var device: AVCaptureDevice?
     private var wanted = false
 
-    func start() {
+    @MainActor func start() {
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
         queue.async { self.wanted = true }
-        AVCaptureDevice.requestAccess(for:.video) { allowed in
+        AVCaptureDevice.requestAccess(for:.video) { @Sendable allowed in
             guard allowed else { return self.show(.denied) }
             self.queue.async { self.open() }
         }
@@ -302,7 +307,7 @@ private final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDel
             let found = AVCaptureDevice.default(.builtInTripleCamera,for:.video,position:.back)
                 ?? AVCaptureDevice.default(.builtInDualWideCamera,for:.video,position:.back)
                 ?? AVCaptureDevice.default(.builtInWideAngleCamera,for:.video,position:.back)
-            guard let found, let input = try? AVCaptureDeviceInput(device:found) else { return show(.missing) }
+            guard let camera = found, let input = try? AVCaptureDeviceInput(device:camera) else { return show(.missing) }
             session.automaticallyConfiguresApplicationAudioSession = false
             session.beginConfiguration()
             session.sessionPreset = .photo
@@ -313,17 +318,17 @@ private final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDel
             session.addInput(input)
             session.addOutput(output)
             session.commitConfiguration()
-            device = found
-            if let normal = found.virtualDeviceSwitchOverVideoZoomFactors.first, (try? found.lockForConfiguration()) != nil {
-                found.videoZoomFactor = CGFloat(truncating:normal)
-                found.unlockForConfiguration()
+            device = camera
+            if let normal = camera.virtualDeviceSwitchOverVideoZoomFactors.first, (try? camera.lockForConfiguration()) != nil {
+                camera.videoZoomFactor = CGFloat(truncating:normal)
+                camera.unlockForConfiguration()
             }
         }
         session.startRunning()
         let light = device?.hasTorch == true
         DispatchQueue.main.async { self.hasTorch = light; self.state = .ready }
     }
-    func stop() {
+    @MainActor func stop() {
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
         torch = false
         queue.async {
@@ -340,7 +345,7 @@ private final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDel
             device.unlockForConfiguration()
         }
     }
-    func shoot() {
+    @MainActor func shoot() {
         guard !shooting else { return }
         shooting = true
         let angle: CGFloat
