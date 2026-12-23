@@ -7,9 +7,19 @@ permissions:
   contents: read
 jobs:
   ios:
-    runs-on: macos-26
-    timeout-minutes: 60
+    # The same build waits on several Mac types; the first one available delivers it.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15, macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     steps:
+      - name: Xcode
+        run: |
+          for v in 26.6 26.5 26.4.1 26.3; do
+            if [ -d /Applications/Xcode_$v.app ]; then echo "DEVELOPER_DIR=/Applications/Xcode_$v.app/Contents/Developer" >> "$GITHUB_ENV"; break; fi
+          done
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -53,6 +63,6 @@ jobs:
           zip -qry SesKopru.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: SesKopru
+          name: SesKopru-${{ matrix.os }}
           path: SesKopru.ipa
           retention-days: 7
